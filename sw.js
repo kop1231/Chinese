@@ -1,10 +1,11 @@
 /* Офлайн и автообновление. VERSION меняет tools/stamp.py при каждом обновлении. */
-const VERSION = 'f597fa164e';
+const VERSION = 'e595eadde0';
 const CORE = 'core-' + VERSION;   // приложение + звук: обновляется с каждой версией
 const STROKES = 'strokes-v1';     // порядок черт (d/*.json): не меняется, кладём по мере открытия
 const FONTS = 'fonts-v1';         // шрифты Google
 const FILES = [
-  './', 'index.html', 'app.js', 'data-zh.js', 'pwa.js', 'manifest.webmanifest',
+  './', 'index.html', 'app.js', 'data-zh.js', 'pwa.js', 'manifest.webmanifest', 'look.css', 'look.js',
+  ...['ink-moon', 'ink-bottom', 'ink-stars', 'porc-top', 'porc-waves', 'lantern-top', 'lantern-bottom'].map(n => `bg/${n}.svg`),
   'vendor/hanzi-writer.min.js', 'vendor/pinyin-pro.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png', 'icons/apple-touch-icon.png',
   ...Array.from({ length: 16 }, (_, i) => `audio/${i}.json`),

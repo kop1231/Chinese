@@ -90,7 +90,7 @@ const Sound = {
     const w = $('wave'), host = $('sheet').open ? $('sheet') : document.body;
     if (w.parentNode !== host) host.appendChild(w);
     w.hidden = !on;
-    if (on) $('wave-t').textContent = text;
+    if (on) $('wave-t').textContent = this.quiet ? '🎧' : text;
     document.querySelectorAll('.playing').forEach(x => x.classList.remove('playing'));
     if (on && this.btn) this.btn.classList.add('playing');
   },
@@ -397,7 +397,7 @@ function quiz() {
 
 /* ---------- навигация ---------- */
 function showTab(t) {
-  for (const k of ['lessons', 'rev', 'words', 'dict']) { $('t-' + k).setAttribute('aria-selected', t === k); $('v-' + k).hidden = t !== k; }
+  for (const k of ['lessons', 'rev', 'words', 'dict', 'exam']) { $('t-' + k).setAttribute('aria-selected', t === k); $('v-' + k).hidden = t !== k; }
   if (t === 'dict') renderDict();
   if (t === 'rev') { if (!R.cur) renderRev(); }
   if (t === 'lessons') revBadge();
@@ -414,6 +414,8 @@ $('t-lessons').onclick = () => showTab('lessons');
 $('t-dict').onclick = () => showTab('dict');
 $('t-rev').onclick = () => showTab('rev');
 $('t-words').onclick = () => showTab('words');
+$('t-exam').onclick = () => showTab('exam');
+window.zhSound = Sound;
 $('snd').onclick = () => { Sound.mode = Sound.mode === 'clip' ? 'tts' : 'clip'; store.set('zh-snd2', Sound.mode); sndLabel(); Sound.play('你好'); };
 $('lessons').addEventListener('click', e => {
   const b = e.target.closest('.lsn'); if (!b) return;

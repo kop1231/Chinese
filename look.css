@@ -54,3 +54,10 @@
 .lbone{width:52px;height:64px;border-radius:11px;display:grid;place-items:center;font:700 30px "Noto Sans SC",sans-serif;background:var(--f);color:var(--fi);box-shadow:inset 0 1px 0 #ffffff90,0 3px 0 var(--m),0 6px 0 var(--e),0 7px 0 var(--d),0 10px 10px #00000045}
 :root[data-world]:not([data-world=plain]) .credit{background:var(--card);border-radius:14px;padding:10px 12px}
 :root[data-world] h1{position:relative;text-shadow:0 0 6px var(--bg),0 0 14px var(--bg)}
+.lsw{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.ldot{width:40px;height:40px;border-radius:50%;border:2px solid var(--line);cursor:pointer;padding:0;display:block}
+.ldot[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
+.ldot.lauto{width:auto;border-radius:99px;padding:0 12px;background:var(--soft);color:var(--ink);font-size:13px}
+.ldot.lown{position:relative;background:conic-gradient(#e44,#ec3,#4b5,#3bd,#55e,#c4c,#e44)}
+.ldot.lown input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+:root[data-mat] .lsn{border-bottom-color:var(--e)}

@@ -1,5 +1,5 @@
 /* Офлайн и автообновление. VERSION меняет tools/stamp.py при каждом обновлении. */
-const VERSION = '4958a1c37b';
+const VERSION = '6f746abc2f';
 const CORE = 'core-' + VERSION;   // приложение + звук: обновляется с каждой версией
 const STROKES = 'strokes-v1';     // порядок черт (d/*.json): не меняется, кладём по мере открытия
 const FONTS = 'fonts-v1';         // шрифты Google

@@ -214,11 +214,41 @@ function cmpList(list) {
 const sayBtn = (text, cls = 'say', label = 'Озвучить') => `<button class="${cls}" data-say="${esc(text)}" aria-label="${esc(label)}">${SPEAK}</button>`;
 const STEPS = [['Слова', 'Новые слова по одному'], ['Фразы', 'Слова складываются в диалог'], ['В жизни', 'Как это говорят и мини-тест']];
 
+/* ---------- темы: уроки собраны по группам ---------- */
+const TOPICS = [
+  ['👋', 'Знакомство', ['meet', 'country', 'family', 'friends']],
+  ['🛒', 'Кафе и магазин', ['coffee', 'shop', 'food', 'clothes']],
+  ['⏰', 'Мой день', ['time', 'date', 'day', 'school']],
+  ['🏠', 'Город и дом', ['where', 'transport', 'home', 'phone']],
+  ['🎬', 'Отдых и здоровье', ['hobby', 'together', 'weather', 'health']],
+  ['💬', 'Разговор и грамматика', ['movie', 'cancan', 'ask', 'doing', 'order', 'review']]
+].map(([icon, name, ids]) => ({ icon, name, list: ids.map(id => C.lessons.find(l => l.id === id)).filter(Boolean) }));
+const rest = C.lessons.filter(l => !TOPICS.some(t => t.list.includes(l)));
+if (rest.length) TOPICS.push({ icon: '✨', name: 'Новое', list: rest });
+const topicOf = l => TOPICS.find(t => t.list.includes(l));
+const ORDER = TOPICS.flatMap(t => t.list);
+const topicsBox = document.createElement('div');
+topicsBox.className = 'topics'; $('lessons').before(topicsBox);
+topicsBox.addEventListener('click', e => {
+  const b = e.target.closest('[data-topic]'); if (!b) return;
+  const t = TOPICS[+b.dataset.topic];
+  if (t === topicOf(L())) return;
+  const n = t.list.find(l => !S.done.includes(l.id)) || t.list[0];
+  S.lesson = n.id; store.set('zh-lesson2', S.lesson); SB.li = -1; go(0, false);
+});
+
 /* ---------- урок ---------- */
 function render() {
   const l = L();
-  $('lessons').innerHTML = C.lessons.map((x, i) => `<button class="lsn" data-l="${esc(x.id)}" aria-pressed="${x.id === S.lesson}">
+  const topic = topicOf(l);
+  topicsBox.innerHTML = TOPICS.map((t, i) => {
+    const n = t.list.filter(x => S.done.includes(x.id)).length;
+    return `<button class="topic" data-topic="${i}" aria-pressed="${t === topic}"><em aria-hidden="true">${t.icon}</em><b>${esc(t.name)}</b><small>${n} из ${t.list.length} пройдено</small></button>`;
+  }).join('');
+  $('lessons').innerHTML = topic.list.map((x, i) => `<button class="lsn" data-l="${esc(x.id)}" aria-pressed="${x.id === S.lesson}">
     <i><em class="hsk">HSK ${x.hsk || 1}</em>Урок ${i + 1}${S.stars && S.stars[x.id] ? ` <span class="lstars">${'★'.repeat(S.stars[x.id])}${'☆'.repeat(3 - S.stars[x.id])}</span>` : S.done.includes(x.id) ? ' · пройден ✓' : ''}</i><b>${esc(x.title)}</b><span>${esc(x.sub)}</span></button>`).join('');
+  const sel = $('lessons').querySelector('[aria-pressed="true"]');
+  if (sel) $('lessons').scrollLeft = sel.offsetLeft - $('lessons').firstElementChild.offsetLeft;
   $('ltitle').textContent = l.title;
   $('steps').innerHTML = STEPS.map(([t], i) => `<button role="tab" data-step="${i}" aria-selected="${i === S.step}"><b>${i + 1}</b>${t}</button>`).join('');
   $('progress').style.width = ((S.step + 1) / 3 * 100) + '%';
@@ -229,7 +259,7 @@ function render() {
   $('prevStep').hidden = S.step === 0;
   $('nextStep').innerHTML = S.step < 2 ? `Дальше: ${STEPS[S.step + 1][0]} →` : (nextLesson() ? 'Следующий урок →' : 'К началу курса →');
 }
-const nextLesson = () => C.lessons[C.lessons.indexOf(L()) + 1];
+const nextLesson = () => ORDER[ORDER.indexOf(L()) + 1];
 
 function legend() {
   return `<div class="legend">${[1, 2, 3, 4, 5].map(t => `<span><i class="dot t${t}"></i>${esc(C.tones[t].name)}</span>`).join('')}</div>`;
@@ -704,11 +734,11 @@ function renderWords() {
   const okF = w => WV.f === 'all' || wordStatus(w.w)[0] === WV.f;
   const h1 = new Set(all.filter(w => hskOf(w.w) === 1).map(w => w.w)).size;
   const cnt = f => all.filter(w => wordStatus(w.w)[0] === f).length;
-  const groups = C.lessons.map((l, i) => {
+  const groups = ORDER.map(l => {
     const ws = all.filter(w => w.lesson === l && match(w) && okF(w));
     if (!ws.length) return '';
     const notIn = lessonWords(l).some(w => !R.srs['w:' + w.w]);
-    return `<div class="wgroup"><div class="wgh"><b>Урок ${i + 1}. ${esc(l.title)}</b><em class="hsk">HSK ${l.hsk || 1}</em>
+    return `<div class="wgroup"><div class="wgh"><b>${esc(topicOf(l).name)}: ${esc(l.title)}</b><em class="hsk">HSK ${l.hsk || 1}</em>
       ${notIn ? `<button class="btn sm" data-addrev="${esc(l.id)}">В повторение</button>` : ''}</div>
       ${ws.map(w => { const [k, t] = wordStatus(w.w); return `<div class="wrow"><div class="wz">${word(w.w, w.py, 'rb')}</div>
         <div class="wm"><span>${esc(w.ru)}</span><small>${w.key ? 'ключевое · ' : ''}<i class="st st-${k}">${t}</i></small></div>${hskTag(w.w)}${sayBtn(w.w, 'mini', 'Озвучить ' + w.w)}</div>`; }).join('')}</div>`;

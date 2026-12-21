@@ -617,7 +617,7 @@ function renderRev() {
     body = `<div class="qp">Послушай и выбери, что прозвучало</div><div class="rbig">${sayBtn(it.w.w, 'btn pri', 'Послушать ещё раз').replace('</svg>', '</svg>Послушать ещё раз')}</div>
       <div class="opts">${it.opts.map((w, k) => optBtn(w, k, w => `<span class="py">${done ? pyHtml(w.py) : ''}</span><span class="zh">${esc(w.w)}</span>`)).join('')}</div>`;
   } else if (it.type === 'py') {
-    body = `<div class="qp">Напиши пиньинь этого слова. Тоны можно не ставить: <i>ni hao</i></div><div class="rbig">${[...it.w.w].map(c => `<span class="zh rz">${esc(c)}</span>`).join('')}</div>
+    body = `<div class="qp">Напиши пиньинь этого слова. Тоны можно не ставить.</div><div class="rbig">${[...it.w.w].map(c => `<span class="zh rz">${esc(c)}</span>`).join('')}</div>
       <form class="rpy" data-rpy><input id="rpy" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="пиньинь латиницей" value="${esc(R.typed)}" ${done ? 'disabled' : ''}><button class="btn pri" ${done ? 'disabled' : ''}>Проверить</button></form>
       ${!done ? '<button class="btn sm" data-rpy-skip style="margin-top:8px">Не помню</button>' : ''}`;
   } else {
@@ -867,7 +867,7 @@ function testHtml(l) {
     body = `<div class="qp">Послушай: какие здесь тоны?</div><div class="rbig"><span class="zh rz">${esc(c.w.w)}</span></div><div style="display:flex;justify-content:center;margin:-6px 0 12px">${sayBtn(c.w.w, 'btn sm', 'Послушать').replace('</svg>', '</svg>Послушать')}</div>
       <div class="opts">${c.opts.map((p, k) => opt(k, `<span class="tpy">${pyHtml(p)}</span>`, p === c.w.py)).join('')}</div>`;
   } else if (c.t === 'py') {
-    body = `<div class="qp">Напиши пиньинь. Тоны можно не ставить: <i>ni hao</i></div><div class="rbig">${[...c.w.w].map(z => `<span class="zh rz">${esc(z)}</span>`).join('')}</div>
+    body = `<div class="qp">Напиши пиньинь. Тоны можно не ставить.</div><div class="rbig">${[...c.w.w].map(z => `<span class="zh rz">${esc(z)}</span>`).join('')}</div>
       <form class="rpy" data-tpy><input id="tpy" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="пиньинь латиницей" value="${esc(T.typed)}" ${done ? 'disabled' : ''}><button class="btn pri" ${done ? 'disabled' : ''}>Проверить</button></form>
       ${done ? '' : '<button class="btn sm" data-tskip style="margin-top:8px">Не помню</button>'}`;
   } else if (c.t === 'gap') {
@@ -1078,4 +1078,53 @@ sndLabel();
 render();
 renderDict();
 revBadge();
+
+/* ---------- перетаскивание уже поставленных плиток в «Собери фразу» ---------- */
+(() => {
+  let d = null;
+  const ids = box => [...box.querySelectorAll('.tile.in')].map(el => +(el.dataset.u ?? el.dataset.tu ?? el.dataset.ru));
+  const swallow = e => { e.stopPropagation(); e.preventDefault(); };
+  document.addEventListener('pointerdown', e => {
+    const tile = e.target.closest('.ans .tile.in');
+    if (!tile || tile.disabled || e.button || d) return;
+    const r = tile.getBoundingClientRect();
+    d = { id: e.pointerId, tile, box: tile.closest('.ans'), x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, ghost: null };
+  });
+  document.addEventListener('pointermove', e => {
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.ghost) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+      d.ghost = d.tile.cloneNode(true); d.ghost.classList.add('ghost'); document.body.append(d.ghost);
+      d.tile.classList.add('drag');
+    }
+    d.ghost.style.left = e.clientX - d.ox + 'px'; d.ghost.style.top = e.clientY - d.oy + 'px';
+    const over = document.elementFromPoint(e.clientX, e.clientY);
+    const other = over && over.closest('.tile.in');
+    if (other && other !== d.tile && other.parentElement === d.box) {
+      const r = other.getBoundingClientRect();
+      other[e.clientX < r.left + r.width / 2 ? 'before' : 'after'](d.tile);
+    } else if (over === d.box) {
+      const last = [...d.box.querySelectorAll('.tile.in')].pop().getBoundingClientRect();
+      if (e.clientY > last.bottom || (e.clientY > last.top && e.clientX > last.right)) d.box.append(d.tile);
+    }
+  });
+  const end = e => {
+    if (!d || e.pointerId !== d.id) return;
+    const { box, tile, ghost } = d; d = null;
+    if (!ghost) return;                       // обычное нажатие: плитка убирается, как раньше
+    ghost.remove(); tile.classList.remove('drag');
+    document.addEventListener('click', swallow, true);
+    setTimeout(() => document.removeEventListener('click', swallow, true), 0);
+    box.dispatchEvent(new CustomEvent('reorder', { bubbles: true, detail: ids(box) }));
+  };
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
+  $('rev').addEventListener('reorder', e => { R.placed = e.detail; renderRev(); });
+  $('step').addEventListener('reorder', e => {
+    if (e.target.closest('.tbox')) T.placed = e.detail;
+    else { const s = qs()[+e.target.querySelector('.tile.in').dataset.q]; s.placed = e.detail; s.ok = null; }
+    render();
+  });
+})();
+
 }

@@ -208,6 +208,9 @@ button.rb:hover,button.rb:focus-visible{background:var(--accsoft);color:var(--ac
 .tile .zh{font-size:26px;line-height:1.15}
 .tile .py{font-size:12px;min-height:0}
 .tile.in{box-shadow:none;border-color:var(--acc)}
+.ans .tile.in:not(:disabled){cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.ans .tile.drag{opacity:.3}
+.tile.ghost{position:fixed;z-index:99;pointer-events:none;box-shadow:var(--shadow);transform:scale(1.06);margin:0}
 .tile.ph{visibility:visible;border-style:dashed;box-shadow:none;background:none;min-width:56px;cursor:default}
 .qacts{display:flex;gap:8px;margin-top:10px;justify-content:flex-end}
 .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
@@ -385,6 +388,7 @@ nav{overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}nav
   <section id="v-dict" hidden>
     <div id="dict"></div>
   </section>
+<p class="credit" style="margin:28px 0 0;font-size:12px;color:var(--mute)">Голос знаков и части слов: записи Chen Wang и Yue Tan (<a href="https://github.com/hugolpz/audio-cmn" target="_blank" rel="noopener" style="color:inherit">audio-cmn / Shtooka</a>, CC BY-SA), обрезаны и выровнены по громкости. Остальное озвучено моделью Kokoro.</p>
 </main>
 
 <dialog id="sheet" aria-label="Разбор иероглифа">

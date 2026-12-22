@@ -49,9 +49,9 @@
   async function playQ() {
     const q = X.q[X.i], S = window.zhSound; if (!q.audio || X.plays[X.i] >= 2 || X.busy) return;
     X.plays[X.i] = (X.plays[X.i] || 0) + 1; X.busy = true; const run = X; render();
-    S.quiet = true;
+    S.quiet = true; S.normal = true;
     for (const t of q.audio) { if (X !== run || X.done || X.q[X.i] !== q) break; await S.play(t); await new Promise(r => setTimeout(r, 350)); }
-    S.quiet = false; run.busy = false; if (X === run && !X.done) render();
+    S.quiet = false; S.normal = false; run.busy = false; if (X === run && !X.done) render();
   }
 
   const stats = () => load('zh-exam', { best: 0, tries: 0 });

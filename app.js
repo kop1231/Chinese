@@ -59,12 +59,46 @@ function richPlain(text) {
   return out;
 }
 
+/* ---------- медленная речь ----------
+   playbackRate у Web Audio понижает голос и портит тоны, поэтому растягиваем сами (WSOLA):
+   куски по 40 мс накладываются внахлёст, сдвиг подбирается по совпадению волны. */
+const RATES = [[1, 'Обычно'], [0.75, 'Медленно'], [0.55, 'Очень медленно']];
+function stretch(x, sr, rate) {
+  const hop = Math.round(sr * 0.02), len = hop * 2, seek = Math.round(sr * 0.012);
+  const out = new Float32Array(Math.ceil(x.length / rate) + len * 2);
+  const win = Float32Array.from({ length: len }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / len));
+  let prev = 0, o = 0;
+  for (let k = 0; ; k++, o += hop) {
+    const ideal = Math.round(k * hop * rate);
+    if (ideal >= x.length) break;
+    let best = ideal;
+    if (k) {
+      const want = prev + hop; let top = -Infinity;
+      const score = p => {
+        let c = 0, e = 1e-9;
+        for (let i = 0; i < hop; i += 2) { const v = x[p + i] || 0; c += v * (x[want + i] || 0); e += v * v; }
+        const q = c / Math.sqrt(e);
+        if (q > top) { top = q; best = p; }
+      };
+      // сначала грубо через 4 отсчёта, потом уточняем рядом с лучшим: на телефоне в разы быстрее
+      for (let p = Math.max(0, ideal - seek); p <= ideal + seek; p += 4) score(p);
+      const c0 = best;
+      for (let p = Math.max(0, c0 - 3); p <= c0 + 3; p++) if (p !== c0) score(p);
+    }
+    for (let i = 0; i < len; i++) out[o + i] += (x[best + i] || 0) * (k || i >= hop ? win[i] : 1);
+    prev = best;
+  }
+  return out.subarray(0, o + hop);
+}
+
 /* ---------- озвучка ----------
    1) голос устройства (speechSynthesis, zh-CN → zh-TW → zh-HK), скорость 0.85;
    2) если голоса нет или он не заговорил за 1,5 с — встроенная запись из audio/*.json;
    3) если и её нет — сообщение. */
 const Sound = {
   voice: null, packs: {}, audio: new Audio(), seq: 0, timer: 0,
+  rate: store.get('zh-rate', 1), normal: false, // normal: экзамен всегда в обычном темпе
+  speed() { return this.normal ? 1 : this.rate; },
   mode: store.get('zh-snd2', 'clip'), // clip: сначала встроенная запись | tts: сначала голос телефона
   pick() {
     if (!('speechSynthesis' in window)) return;
@@ -99,14 +133,14 @@ const Sound = {
       if (!this.voice || !('speechSynthesis' in window)) return res(false);
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.voice = this.voice; u.lang = this.voice.lang; u.rate = 0.85; u.volume = Math.min(1, this.vol);
+      u.voice = this.voice; u.lang = this.voice.lang; u.rate = 0.85 * this.speed(); u.volume = Math.min(1, this.vol);
       let started = false;
       const t = setTimeout(() => { if (!started) { speechSynthesis.cancel(); res(false); } }, 1500);
       u.onstart = () => { started = true; clearTimeout(t); res(true); };
       u.onend = u.onerror = () => { clearTimeout(t); if (!started) res(false); else if (seq === this.seq) this.wave(false); };
       speechSynthesis.speak(u);
       // на некоторых телефонах onend не приходит: прячем волну по таймеру
-      this.timer = setTimeout(() => { if (seq === this.seq) this.wave(false); }, 1500 + [...text].length * 450);
+      this.timer = setTimeout(() => { if (seq === this.seq) this.wave(false); }, 1500 + [...text].length * 450 / this.speed());
     });
   },
   // 1) Web Audio: не зависит от правил загрузки медиа и после первого нажатия играет всегда
@@ -132,8 +166,18 @@ const Sound = {
       if (c.state !== 'running') return false;
       const buf = this.bufs[b64] ||= await c.decodeAudioData(this.bytes(b64).buffer);
       if (seq !== this.seq) return false;
+      const rate = this.speed();
+      let play = buf;
+      if (rate !== 1) {
+        play = this.bufs[rate + ':' + b64];
+        if (!play) {
+          const d = stretch(buf.getChannelData(0), buf.sampleRate, rate);
+          play = this.bufs[rate + ':' + b64] = c.createBuffer(1, d.length, buf.sampleRate);
+          play.getChannelData(0).set(d);
+        }
+      }
       return await new Promise(res => {
-        const s = c.createBufferSource(); s.buffer = buf; s.connect(this.gainNode());
+        const s = c.createBufferSource(); s.buffer = play; s.connect(this.gainNode());
         s.onended = () => res(true); this.src = s; s.start(0);
       });
     } catch { return false; }
@@ -146,6 +190,7 @@ const Sound = {
       const done = v => { URL.revokeObjectURL(url); res(v); };
       a.onended = () => done(true); a.onerror = () => done(false);
       a.src = url; a.volume = Math.min(1, this.vol);
+      a.preservesPitch = true; a.defaultPlaybackRate = a.playbackRate = this.speed();
       a.play().catch(() => done(false));
     });
   },
@@ -237,6 +282,8 @@ topicsBox.addEventListener('click', e => {
   S.lesson = n.id; store.set('zh-lesson2', S.lesson); SB.li = -1; go(0, false);
 });
 
+const speedRow = () => `<div class="speed" role="group" aria-label="Скорость речи"><span>Речь:</span>${RATES.map(([r, t]) => `<button type="button" data-rate="${r}" aria-pressed="${r === Sound.rate}">${t}</button>`).join('')}</div>`;
+
 /* ---------- урок ---------- */
 function render() {
   const l = L();
@@ -284,6 +331,7 @@ function step2(l) {
   return `<div class="toggles">
       <button class="sw" data-tg="py" aria-pressed="${S.py}">Пиньинь</button>
       <button class="sw" data-tg="ru" aria-pressed="${S.ru}">Перевод</button></div>
+    ${speedRow()}
     <p class="hint"><b>Уровень 1.</b> Каждая фраза разбита на смысловые блоки. Нажми на блок: он прозвучит, и появится подсказка, зачем он во фразе.<br><b>Уровень 2.</b> В выбранном блоке нажми на иероглиф, и откроется подробный разбор.</p>
     <div class="dlg">${l.lines.map((x, li) => `<div class="line">${x.who ? `<span class="who ${x.who}">${x.who}</span>` : ''}
       <div class="body">${blocks(x, li)}<div class="sub">${sayBtn(x.zh, 'say', 'Озвучить фразу')}<span class="ru">${esc(x.ru)}</span></div></div></div>`).join('')}</div>`;
@@ -1100,7 +1148,14 @@ async function ask(q) {
 $('s-askq').addEventListener('click', e => { const b = e.target.closest('[data-ask]'); if (b) ask(b.dataset.ask); });
 $('s-askf').addEventListener('submit', e => { e.preventDefault(); ask($('s-askin').value); });
 
-window.__zh = { Sound, S, Q, go, R, T, SK, ASK };
+window.__zh = { Sound, S, Q, go, R, T, SK, ASK, stretch };
+document.querySelector('.volrow').insertAdjacentHTML('afterend', speedRow());
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-rate]'); if (!b) return;
+  Sound.rate = +b.dataset.rate; store.set('zh-rate', Sound.rate);
+  document.querySelectorAll('[data-rate]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.rate === Sound.rate));
+  Sound.play('很高兴认识你');
+});
 sndLabel();
 { const r = $('vol'), out = $('vol-v');
   const show = () => { out.textContent = Math.round(Sound.vol * 100) + '%'; r.style.setProperty('--p', (Sound.vol / 2 * 100) + '%'); };

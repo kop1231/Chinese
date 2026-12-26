@@ -259,6 +259,17 @@ function cmpList(list) {
 const sayBtn = (text, cls = 'say', label = 'Озвучить') => `<button class="${cls}" data-say="${esc(text)}" aria-label="${esc(label)}">${SPEAK}</button>`;
 const STEPS = [['Слова', 'Новые слова по одному'], ['Фразы', 'Слова складываются в диалог'], ['В жизни', 'Как это говорят и мини-тест']];
 
+/* ---------- пиньинь в заданиях ----------
+   Один переключатель на всё приложение (zh-py). В заданиях прячет подсказку до ответа, после ответа пиньинь виден. */
+const pySwitch = () => `<button type="button" class="sw pysw" data-pysw aria-pressed="${S.py}">Пиньинь</button>`;
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-pysw]')) return;
+  S.py = !S.py; store.set('zh-py', S.py);
+  const inRev = !$('v-rev').hidden;
+  render(); if (R.cur) renderRev();
+  document.querySelector(`${inRev ? '#rev' : '#step'} [data-pysw]`)?.focus({ preventScroll: true });
+});
+
 /* ---------- темы: уроки собраны по группам ---------- */
 const TOPICS = [
   ['👋', 'Знакомство', ['meet', 'country', 'family', 'friends']],
@@ -272,6 +283,7 @@ const rest = C.lessons.filter(l => !TOPICS.some(t => t.list.includes(l)));
 if (rest.length) TOPICS.push({ icon: '✨', name: 'Новое', list: rest });
 const topicOf = l => TOPICS.find(t => t.list.includes(l));
 const ORDER = TOPICS.flatMap(t => t.list);
+const LW = new Map(); // новые слова уроков, см. lessonWords
 const topicsBox = document.createElement('div');
 topicsBox.className = 'topics'; $('lessons').before(topicsBox);
 topicsBox.addEventListener('click', e => {
@@ -373,7 +385,7 @@ function step3(l) {
     <div class="ulist">${l.usage.map(u => `<div class="ucard">${phrase(u.zh, u.py)}
       <div class="sub">${sayBtn(u.zh, 'say', 'Озвучить')}<span class="uru">${esc(u.ru)}</span></div>
       <p class="uhint">${rich(u.hint)}</p></div>`).join('')}</div>
-    ${l.note ? `<div class="note"><b>Заметка</b>${rich(l.note)}${cmpList(l.noteCmp)}</div>` : ''}
+    ${l.note ? `<div class="note"><b>Заметка</b><p>${rich(l.note)}</p>${cmpList(l.noteCmp)}</div>` : ''}
     <div class="h3" style="margin-top:22px">Проверь себя</div>
     ${testHtml(l)}`;
 }
@@ -583,7 +595,7 @@ function revItems() {
   const seen = new Set(), add = it => { if (!seen.has(it.key)) { seen.add(it.key); out.push(it); } };
   for (const l of C.lessons) {
     const done = S.done.includes(l.id);
-    [...l.words, ...(l.extra || [])].forEach(w => { if (done || R.srs['w:' + w.w]) add({ key: 'w:' + w.w, kind: 'w', w, l }); });
+    lessonWords(l).forEach(w => { if (done || R.srs['w:' + w.w]) add({ key: 'w:' + w.w, kind: 'w', w, l }); });
     if (done) l.lines.forEach(x => { if (x.blocks && x.blocks.length >= 3) add({ key: 'l:' + x.zh, kind: 'l', x, l }); });
   }
   return out;
@@ -681,7 +693,7 @@ function renderRev() {
   }
   const it = R.cur, n = R.queue.length, done = R.ok !== null;
   const head = `<div class="bar"><div style="width:${(R.i + (done ? 1 : 0)) / n * 100}%;height:100%;background:var(--acc);border-radius:9px"></div></div>
-    <p class="plabel">${R.i + 1} из ${n}${R.practice ? ' · тренировка' : ''}${it.again ? ' · ещё раз' : ''}</p>`;
+    <div class="rhead"><p class="plabel">${R.i + 1} из ${n}${R.practice ? ' · тренировка' : ''}${it.again ? ' · ещё раз' : ''}</p>${pySwitch()}</div>`;
   let body = '';
   const optBtn = (w, k, show) => {
     const cls = !done ? '' : w.w === it.w.w ? 'ok' : R.ans === k ? 'no' : '';
@@ -715,7 +727,7 @@ function renderRev() {
       <small class="rwhen">${R.practice ? 'Тренировка: расписание не меняется' : R.ok ? (it.again ? 'Исправился! Повторим завтра.' : 'Следующий раз: ' + stageText(r.s)) : 'Вернётся в конце тренировки и сегодня ещё раз'}</small></div>
       <button class="btn pri" data-rnext style="width:100%;margin-top:10px">${R.i + 1 < R.queue.length ? 'Дальше →' : 'Закончить'}</button>`;
   }
-  el.innerHTML = `${head}<div class="quiz rq">${body}${fb}</div>`;
+  el.innerHTML = `${head}<div class="quiz rq${S.py || done ? '' : ' hidepy'}">${body}${fb}</div>`;
   if (it.type === 'py' && !done) { const i = $('rpy'); i && i.focus({ preventScroll: true }); }
 }
 $('rev').addEventListener('click', e => {
@@ -744,27 +756,59 @@ $('revbar').addEventListener('click', e => { if (e.target.closest('[data-rev-go]
 /* ---------- все слова курса ---------- */
 const hskOf = w => (C.hsk || {})[w];
 const hskTag = w => hskOf(w) ? `<em class="hsk">HSK ${hskOf(w)}</em>` : '';
-// новые слова урока: ключевые + из диалога (без повторов из прошлых уроков)
-function lessonWords(l) { return [...l.words.map(w => ({ ...w, key: true })), ...(l.extra || [])]; }
+/* Новые слова урока: ключевые, «ещё слова» и всё из фраз, чего не было в уроках выше.
+   Порядок уроков = ORDER (темы на экране), поэтому после перестановки тем списки пересчитаются сами. */
+const PHRASES = l => [...l.lines, ...l.usage].map(x => x.zh);
+const VOCAB = new Map(), NAMES = new Set((C.names || []).map(n => n[0]));
+for (const l of C.lessons) for (const w of [...l.words, ...(l.extra || [])]) if (!VOCAB.has(w.w)) VOCAB.set(w.w, w);
+const VLIST = [...VOCAB.keys(), ...NAMES].sort((a, b) => b.length - a.length);
+// фраза → слова курса: самое длинное совпадение первым
+function wordsIn(texts) {
+  const out = new Set();
+  for (const run of texts.join('|').match(/\p{Script=Han}+/gu) || [])
+    for (let i = 0; i < run.length;) { const w = VLIST.find(v => run.startsWith(v, i)); if (w) out.add(w); i += w ? w.length : 1; }
+  return [...out];
+}
+function lessonWords(l) {
+  if (!LW.size) {
+    const seen = new Set(), nums = new Set();
+    for (const k of ORDER) {
+      const key = k.words.map(w => ({ ...w, key: true })), own = new Set(k.words.map(w => w.w));
+      if (k.numbers) for (const c of k.numbers.zh) nums.add(c);
+      const add = [...(k.extra || []), ...wordsIn(PHRASES(k)).filter(w => !NAMES.has(w) && !nums.has(w)).map(w => VOCAB.get(w))]
+        .filter(w => !seen.has(w.w) && !own.has(w.w) && own.add(w.w)).map(({ w, py, ru }) => ({ w, py, ru }));
+      LW.set(k, [...key, ...add]);
+      for (const w of own) seen.add(w);
+    }
+  }
+  return LW.get(l);
+}
 function courseWords() {
   const seen = new Map();
-  for (const l of C.lessons) for (const w of lessonWords(l)) if (!seen.has(w.w)) seen.set(w.w, { ...w, lesson: l });
+  // слово показываем в уроке, где оно ключевое, иначе там, где встретилось впервые
+  for (const key of [true, false]) for (const l of ORDER) for (const w of lessonWords(l)) if (!!w.key === key && !seen.has(w.w)) seen.set(w.w, { ...w, lesson: l });
   return [...seen.values()];
 }
+const tipHtml = w => { const t = (C.tips || {})[w.w]; return t ? `<div class="note tip"><b>${word(w.w, w.py, 'rb')}<span>${esc(w.ru)}</span></b><p>${rich(t.t)}</p>${cmpList(t.cmp)}</div>` : ''; };
+const chip = (w, py, ru) => `<button class="kchip" data-say="${esc(w)}"><span class="kz"><span class="py">${pyHtml(py)}</span><span class="zh">${esc(w)}</span></span><small>${esc(ru)}</small></button>`;
 function extraHtml(l) {
-  const ex = l.extra || [];
-  const idx = C.lessons.indexOf(l), mine = new Set(lessonWords(l).map(w => w.w));
-  const text = l.lines.map(x => x.zh).join('|');
-  const before = [];
-  for (const k of C.lessons.slice(0, idx)) for (const w of lessonWords(k)) if (!mine.has(w.w) && !before.some(b => b.w === w.w)) before.push(w);
-  // знакомые слова из диалога: длинные первыми, без тех, что входят в уже найденные
-  const known = [];
-  for (const w of before.sort((x, y) => y.w.length - x.w.length)) if (text.includes(w.w) && !known.some(k => k.w.includes(w.w))) known.push(w);
-  if (!ex.length && !known.length) return '';
-  return `${ex.length ? `<div class="h3" style="margin-top:22px">Ещё слова из диалога</div>
+  const W = lessonWords(l), mine = new Set(W.map(w => w.w)), ex = W.filter(w => !w.key);
+  // откуда слово известно: урок выше в этой же теме или уже пройденный; остальные честно подписываем отдельно
+  const at = ORDER.indexOf(l), topic = topicOf(l), known = [], other = [], names = [];
+  for (const w of wordsIn(l.lines.map(x => x.zh))) {
+    if (NAMES.has(w)) { names.push(C.names.find(n => n[0] === w)); continue; }
+    if (mine.has(w)) continue;
+    const from = ORDER.filter(k => k !== l && lessonWords(k).some(v => v.w === w));
+    if (!from.length) continue; // цифры: у них своя карточка
+    (from.some(k => S.done.includes(k.id) || (topicOf(k) === topic && ORDER.indexOf(k) < at)) ? known : other).push(VOCAB.get(w));
+  }
+  const chips = (title, list) => list.length ? `<div class="h3" style="margin-top:18px">${title}</div><div class="kchips">${list.map(w => chip(w.w, w.py, w.ru.split(/[,;(]/)[0])).join('')}</div>` : '';
+  return `${ex.length ? `<div class="h3" style="margin-top:22px">Ещё новые слова из фраз урока</div>
     <div class="xgrid">${ex.map(w => `<div class="xcard"><div class="xz">${word(w.w, w.py, 'rb')}</div><div class="xr">${esc(w.ru)}</div>${hskTag(w.w)}${sayBtn(w.w, 'mini', 'Озвучить ' + w.w)}</div>`).join('')}</div>` : ''}
-    ${known.length ? `<div class="h3" style="margin-top:18px">Уже знакомые из прошлых уроков</div>
-    <div class="kchips">${known.map(w => `<button class="kchip" data-say="${esc(w.w)}"><span class="zh">${esc(w.w)}</span><small>${esc(w.ru.split(/[,;(]/)[0])}</small></button>`).join('')}</div>` : ''}`;
+    ${W.map(tipHtml).join('')}
+    ${chips('Уже знакомые из прошлых уроков', known)}
+    ${chips('Слова из других уроков: пригодятся в диалоге', other)}
+    ${names.length ? `<div class="h3" style="margin-top:18px">Имена в диалоге</div><div class="kchips">${names.map(n => chip(...n)).join('')}</div>` : ''}`;
 }
 const WV = { q: '', f: 'all' };
 function wordStatus(w) {
@@ -831,13 +875,13 @@ function toneVariants(py) {
 }
 const blockPy = x => { const ps = x.py.split(/\s+/); let k = 0; return x.blocks.map(b => { const n = [...hanOnly(b.zh)].length, p = ps.slice(k, k + n).join(' '); k += n; return p; }); };
 function buildTest(l) {
-  const W = lessonWords(l), others = shuffle(allWords().filter(w => !W.some(v => v.w === w.w)));
+  const W = lessonWords(l), extra = W.filter(w => !w.key), others = shuffle(allWords().filter(w => !W.some(v => v.w === w.w)));
   const pickOpts = (w, n = 4) => { const o = [w], pool = [...shuffle(W.filter(v => v.w !== w.w && v.ru !== w.ru)), ...others]; for (const v of pool) { if (o.length >= n) break; if (!o.some(x => x.w === v.w || x.ru === v.ru)) o.push(v); } return shuffle(o); };
   const tasks = [];
   // 1. пары: все слова урока по 5
   const sw = shuffle(W); for (let i = 0; i < sw.length; i += 5) { let g = sw.slice(i, i + 5); if (g.length < 3) g = [...g, ...shuffle(W.filter(w => !g.includes(w))).slice(0, 3 - g.length)]; tasks.push({ t: 'pairs', items: g, L: shuffle(g.map((_, k) => k)), R: shuffle(g.map((_, k) => k)) }); }
   // 2. по слову: ключевые + несколько слов из диалога
-  const ws = [...l.words.map(w => ({ ...w, key: true })), ...shuffle(l.extra || []).slice(0, 3)];
+  const ws = [...l.words.map(w => ({ ...w, key: true })), ...[...shuffle(extra.filter(w => (C.tips || {})[w.w])), ...shuffle(extra.filter(w => !(C.tips || {})[w.w]))].slice(0, 3)];
   const kinds = ['tozh', 'ear', 'mean', 'tone', 'py', 'ear', 'tozh', 'tone'];
   ws.forEach((w, i) => {
     let t = kinds[i % kinds.length];
@@ -929,7 +973,7 @@ function testHtml(l) {
   }
   const c = T.tasks[T.i], done = T.ok !== null;
   const head = `<div class="thead"><div class="bar"><div style="width:${T.i / T.tasks.length * 100}%;height:100%;background:var(--acc);border-radius:9px;transition:width .3s"></div></div>
-    <span class="tcnt">${T.i + 1}/${T.tasks.length}</span>${T.timed ? `<span class="tpt">${T.pts}${done && T.last ? ` <small>+${T.last}</small>` : ''}</span><span class="ttime" id="ttime"></span>` : ''}${T.streak >= 2 ? `<span class="streak">🔥 ${T.streak}</span>` : ''}</div>${c.again ? '<p class="plabel">Ещё раз то, где была ошибка</p>' : ''}`;
+    <span class="tcnt">${T.i + 1}/${T.tasks.length}</span>${T.timed ? `<span class="tpt">${T.pts}${done && T.last ? ` <small>+${T.last}</small>` : ''}</span><span class="ttime" id="ttime"></span>` : ''}${T.streak >= 2 ? `<span class="streak">🔥 ${T.streak}</span>` : ''}${pySwitch()}</div>${c.again ? '<p class="plabel">Ещё раз то, где была ошибка</p>' : ''}`;
   const opt = (k, html, isOk) => `<button class="opt${/class="zh">[^<]{4,}</.test(html) ? ' long' : ''} ${done ? (isOk ? 'ok' : T.ans === k ? 'no' : '') : ''}" data-to="${k}" ${done ? 'disabled' : ''}>${html}</button>`;
   let body = '';
   if (c.t === 'pairs') {
@@ -977,7 +1021,7 @@ function testHtml(l) {
       ${T.ok ? '' : '<small class="rwhen">Это задание вернётся в конце</small>'}</div>
       <button class="btn pri" data-tnext style="width:100%;margin-top:10px">${T.i + 1 < T.tasks.length ? 'Дальше →' : 'Итог'}</button>`;
   }
-  return `<div class="tbox">${head}<div class="quiz rq">${body}${fb}</div></div>`;
+  return `<div class="tbox">${head}<div class="quiz rq${S.py || done ? '' : ' hidepy'}">${body}${fb}</div></div>`;
 }
 $('step').addEventListener('click', e => {
   const t = e.target;
